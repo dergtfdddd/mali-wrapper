@@ -1,0 +1,80 @@
+name: Build Mali-G615 Vulkan Wrapper ZIP
+
+on:
+  workflow_dispatch:
+    inputs:
+      package_version:
+        description: "Версия пакета"
+        required: true
+        default: "1.0.0"
+      driver_version:
+        description: "Версия драйвера"
+        required: true
+        default: "1.0.0"
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Android SDK and NDK
+        uses: android-actions/setup-android@v3
+        with:
+          ndk-version: "27.1.12297006"
+
+      - name: Compile wrapper.so for arm64-v8a
+        run: |
+          set -e
+          TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+          CXX="$TOOLCHAIN/bin/aarch64-linux-android30-clang++"
+
+          mkdir -p build/package
+
+          "$CXX" -std=c++17 -O2 -fPIC -shared \
+            -Wall -Wextra \
+            src/wrapper.cpp \
+            -ldl -llog \
+            -o build/package/vulkan.mt6878_wrapper.so
+
+          "$TOOLCHAIN/bin/aarch64-linux-android-strip" --strip-unneeded build/package/vulkan.mt6878_wrapper.so
+
+      - name: Generate meta.json and pack ZIP
+        run: |
+          set -e
+          PKG_VER="${{ github.event.inputs.package_version || '1.0.0' }}"
+          DRV_VER="${{ github.event.inputs.driver_version || '1.0.0' }}"
+
+          cat <<EOF > build/package/meta.json
+          {
+            "schemaVersion": 1,
+            "name": "Mali-G615 MT6878 Compatibility Wrapper",
+            "description": "Custom Vulkan wrapper for MediaTek MT6878 / Mali-G615",
+            "author": "Custom",
+            "packageVersion": "${PKG_VER}",
+            "vendor": "ARM",
+            "driverVersion": "${DRV_VER}",
+            "minApi": 30,
+            "libraryName": "vulkan.mt6878_wrapper.so"
+          }
+          EOF
+
+          cd build/package
+          zip -r ../../mali-g615-mt6878-wrapper.zip meta.json vulkan.mt6878_wrapper.so
+          cd ../..
+          ls -lh mali-g615-mt6878-wrapper.zip
+
+      - name: Upload ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mali-g615-mt6878-wrapper-zip
+          path: mali-g615-mt6878-wrapper.zip
+          if-no-files-found: error
